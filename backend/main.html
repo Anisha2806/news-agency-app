@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=<device-width>, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    <script>
+async function testReporterFlow() {
+  // 1️⃣ Reporter login
+  const loginRes = await fetch("http://127.0.0.1:8000/login/reporter", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      username: "reporter1",
+      password: "secret"
+    })
+  });
+
+  const loginData = await loginRes.json();
+
+  if (!loginData.access_token) {
+    alert("Reporter login failed");
+    return;
+  }
+
+  localStorage.setItem("token", loginData.access_token);
+  console.log("JWT stored");
+
+  // 2️⃣ Post news (JWT protected)
+  const newsRes = await fetch("http://127.0.0.1:8000/reporter/news", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${loginData.access_token}`
+    },
+    body: JSON.stringify({
+      heading: "JWT Secures the App",
+      content: "Tokens now protect the system.",
+      image: "images/jwt.jpg"
+    })
+  });
+
+  const newsData = await newsRes.json();
+  console.log("News response:", newsData);
+}
+
+// Run test
+testReporterFlow();
+</script>
+
+</body>
+</html>
