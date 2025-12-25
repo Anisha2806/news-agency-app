@@ -1,14 +1,16 @@
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, ActivityIndicator, ViewStyle, TextStyle } from 'react-native';
+import { Colors, Shadows, BorderRadius, Spacing } from '@/constants/theme';
 
 interface ButtonProps {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'outline';
+  variant?: 'primary' | 'secondary' | 'outline' | 'danger';
   disabled?: boolean;
   loading?: boolean;
   style?: ViewStyle;
   textStyle?: TextStyle;
+  icon?: React.ReactNode;
 }
 
 export const Button = ({
@@ -19,13 +21,30 @@ export const Button = ({
   loading = false,
   style,
   textStyle,
+  icon,
 }: ButtonProps) => {
   const handlePress = () => {
     if (!disabled && !loading && onPress) {
-      console.log('Button pressed:', title);
       onPress();
-    } else {
-      console.log('Button press ignored:', { disabled, loading, hasOnPress: !!onPress });
+    }
+  };
+
+  const getBackgroundColor = () => {
+    if (disabled) return Colors.light.border;
+    switch (variant) {
+      case 'primary': return Colors.light.primary;
+      case 'secondary': return Colors.light.secondary;
+      case 'danger': return Colors.light.error;
+      case 'outline': return 'transparent';
+      default: return Colors.light.primary;
+    }
+  };
+
+  const getTextColor = () => {
+    if (disabled) return Colors.light.textSecondary;
+    switch (variant) {
+      case 'outline': return Colors.light.primary;
+      default: return '#FFFFFF';
     }
   };
 
@@ -33,30 +52,34 @@ export const Button = ({
     <TouchableOpacity
       style={[
         styles.button,
-        variant === 'primary' && styles.primaryButton,
-        variant === 'secondary' && styles.secondaryButton,
-        variant === 'outline' && styles.outlineButton,
-        (disabled || loading) && styles.disabledButton,
+        {
+          backgroundColor: getBackgroundColor(),
+          borderColor: variant === 'outline' ? Colors.light.primary : 'transparent',
+          borderWidth: variant === 'outline' ? 1.5 : 0,
+        },
+        variant === 'primary' && !disabled && Shadows.small,
         style,
       ]}
       onPress={handlePress}
       disabled={disabled || loading}
-      activeOpacity={0.7}
+      activeOpacity={0.8}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'outline' ? '#007AFF' : '#FFFFFF'} />
+        <ActivityIndicator color={variant === 'outline' ? Colors.light.primary : '#FFFFFF'} />
       ) : (
-        <Text
-          style={[
-            styles.buttonText,
-            variant === 'primary' && styles.primaryText,
-            variant === 'secondary' && styles.secondaryText,
-            variant === 'outline' && styles.outlineText,
-            textStyle,
-          ]}
-        >
-          {title}
-        </Text>
+        <>
+          {icon}
+          <Text
+            style={[
+              styles.buttonText,
+              { color: getTextColor() },
+              icon ? { marginLeft: Spacing.sm } : {},
+              textStyle,
+            ]}
+          >
+            {title}
+          </Text>
+        </>
       )}
     </TouchableOpacity>
   );
@@ -64,39 +87,17 @@ export const Button = ({
 
 const styles = StyleSheet.create({
   button: {
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 10,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 50,
-  },
-  primaryButton: {
-    backgroundColor: '#007AFF',
-  },
-  secondaryButton: {
-    backgroundColor: '#5856D6',
-  },
-  outlineButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 2,
-    borderColor: '#007AFF',
-  },
-  disabledButton: {
-    opacity: 0.5,
+    minHeight: 52,
   },
   buttonText: {
     fontSize: 16,
     fontWeight: '600',
-  },
-  primaryText: {
-    color: '#FFFFFF',
-  },
-  secondaryText: {
-    color: '#FFFFFF',
-  },
-  outlineText: {
-    color: '#007AFF',
+    letterSpacing: 0.5,
   },
 });
-

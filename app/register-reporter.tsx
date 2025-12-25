@@ -1,109 +1,107 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
-import { authService, RegisterPayload } from '@/services/authService';
+import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/contexts/AuthContext';
+import { adminService } from '@/services/adminService';
+import { authService, RegisterPayload } from '@/services/authService';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 export default function RegisterReporterScreen() {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
+
   const [form, setForm] = useState<RegisterPayload>({
     username: '',
     email: '',
     password: '',
     role: 'reporter',
   });
+
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Redirect if not authenticated
-  React.useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.replace('/reporter-login');
-    }
-  }, [isAuthenticated, isLoading, router]);
+  // ✅ UI feedback states
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  /* ---------------- Verify admin token on mount ---------------- */
+  useEffect(() => {
+    const verify = async () => {
+      if (isLoading) return;
+      try {
+        await adminService.getReporters();
+        // ok, admin token present
+      } catch {
+        router.replace('/admin/login');
+      }
+    };
+    verify();
+  }, [isLoading, router]);
+
+  /* ---------------- Validation ---------------- */
   const validate = () => {
     const newErrors: Record<string, string> = {};
+
     if (!form.username.trim()) newErrors.username = 'Username is required';
     if (!form.email.trim()) newErrors.email = 'Email is required';
     if (!form.password.trim()) newErrors.password = 'Password is required';
-    if (form.password.length < 6) newErrors.password = 'Password must be at least 6 characters';
-    // Email validation
+    if (form.password.length < 6)
+      newErrors.password = 'Password must be at least 6 characters';
+
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (form.email.trim() && !emailRegex.test(form.email.trim())) {
+    if (form.email && !emailRegex.test(form.email)) {
       newErrors.email = 'Please enter a valid email address';
     }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
+  /* ---------------- Submit ---------------- */
   const handleSubmit = async () => {
     if (!validate()) return;
+
     setLoading(true);
+    setSuccessMessage(null);
+    setErrorMessage(null);
+
     try {
-      // Register reporter (requires JWT authentication)
-      const registrationData = { 
-        username: form.username.trim(), 
-        email: form.email.trim(), 
+      await authService.registerReporter({
+        username: form.username.trim(),
+        email: form.email.trim(),
         password: form.password,
-        role: 'reporter' as const 
-      };
-      
-      console.log('Attempting reporter registration with data:', { 
-        username: registrationData.username, 
-        email: registrationData.email, 
-        role: registrationData.role,
-        password: '***' 
+        role: 'reporter',
       });
-      
-      const response = await authService.registerReporter(registrationData);
-      console.log('Reporter registration successful:', response);
-      
-      // Clear form on success
+
+      // ✅ Clear form
       setForm({
         username: '',
         email: '',
         password: '',
         role: 'reporter',
       });
-      
-      Alert.alert('Success', 'Reporter registered successfully!', [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
+
+      // ✅ Show success in UI
+      setSuccessMessage('Reporter registered successfully 🎉');
+
     } catch (error: any) {
-      console.error('Reporter registration error details:', {
-        message: error.message,
-        response: error.response?.data,
-        status: error.response?.status,
-        statusText: error.response?.statusText,
-        url: error.config?.url,
-        method: error.config?.method,
-      });
-      
       let message = 'Registration failed. Please try again.';
+
       if (error.response?.data?.detail) {
         message = error.response.data.detail;
       } else if (error.response?.data?.message) {
         message = error.response.data.message;
-      } else if (error.message) {
-        message = error.message;
       }
-      
-      // Add network error handling
-      if (error.code === 'ECONNREFUSED' || error.message?.includes('Network') || error.message?.includes('fetch')) {
-        message = 'Cannot connect to server. Please check if the backend is running.';
-      }
-      
-      // Handle authentication errors
-      if (error.response?.status === 401) {
-        message = 'Authentication failed. Please login again.';
-        router.replace('/reporter-login');
-      }
-      
-      Alert.alert('Registration Error', message);
+
+      setErrorMessage(message);
     } finally {
       setLoading(false);
     }
@@ -111,60 +109,74 @@ export default function RegisterReporterScreen() {
 
   const updateField = (key: keyof RegisterPayload, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
-    if (errors[key]) setErrors((e) => ({ ...e, [key]: '' }));
+    if (errors[key]) {
+      setErrors((e) => ({ ...e, [key]: '' }));
+    }
   };
 
-  if (isLoading || !isAuthenticated) {
-    return null; // Will redirect via useEffect
-  }
+  if (isLoading || !isAuthenticated) return null;
 
+  /* ---------------- UI ---------------- */
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps='handled'>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Register New Reporter</Text>
         <Text style={styles.subtitle}>Create a new reporter account</Text>
 
         <View style={styles.form}>
           <Input
-            label='Username'
+            label="Username"
             value={form.username}
             onChangeText={(text) => updateField('username', text)}
             error={errors.username}
-            autoCapitalize='none'
-            placeholder='Enter username'
+            autoCapitalize="none"
+            placeholder="Enter username"
           />
+
           <Input
-            label='Email'
+            label="Email"
             value={form.email}
             onChangeText={(text) => updateField('email', text)}
             error={errors.email}
-            autoCapitalize='none'
-            keyboardType='email-address'
-            placeholder='Enter email'
+            autoCapitalize="none"
+            keyboardType="email-address"
+            placeholder="Enter email"
           />
+
           <Input
-            label='Password'
+            label="Password"
             value={form.password}
             onChangeText={(text) => updateField('password', text)}
             error={errors.password}
             secureTextEntry
-            placeholder='Enter password (min 6 characters)'
+            placeholder="Enter password (min 6 characters)"
           />
 
+          {/* ✅ Success message */}
+          {successMessage && (
+            <Text style={styles.successText}>{successMessage}</Text>
+          )}
+
+          {/* ❌ Error message */}
+          {errorMessage && (
+            <Text style={styles.errorText}>{errorMessage}</Text>
+          )}
+
           <Button
-            title='Register Reporter'
+            title="Register Reporter"
             onPress={handleSubmit}
             loading={loading}
             disabled={loading}
             style={styles.submit}
           />
+
           <Button
-            title='Back'
+            title="Back"
             onPress={() => router.back()}
-            variant='outline'
+            variant="outline"
             disabled={loading}
           />
         </View>
@@ -173,6 +185,7 @@ export default function RegisterReporterScreen() {
   );
 }
 
+/* ---------------- Styles ---------------- */
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -210,9 +223,17 @@ const styles = StyleSheet.create({
   submit: {
     marginTop: 8,
   },
+  successText: {
+    color: '#2E7D32',
+    fontSize: 14,
+    textAlign: 'center',
+    marginVertical: 8,
+    fontWeight: '600',
+  },
   errorText: {
-    color: '#FF3B30',
-    fontSize: 13,
+    color: '#D32F2F',
+    fontSize: 14,
+    textAlign: 'center',
+    marginVertical: 8,
   },
 });
-

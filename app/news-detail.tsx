@@ -1,9 +1,43 @@
 import { NewsDetail, newsService } from '@/services/newsService';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useNavigation, useRouter } from 'expo-router';
+import { Pressable } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useLayoutEffect } from 'react';
+
+import {
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 export default function NewsDetailScreen() {
+  const router = useRouter();
+const navigation = useNavigation();
+
+useLayoutEffect(() => {
+  navigation.setOptions({
+    headerLeft: () => (
+      <Pressable
+        onPress={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace('/news-list');
+          }
+        }}
+        style={{ paddingHorizontal: 12 }}
+      >
+        <Ionicons name="arrow-back" size={24} color="#000" />
+      </Pressable>
+    ),
+  });
+}, [navigation]);
+
   const { id } = useLocalSearchParams<{ id: string }>();
   const [news, setNews] = useState<NewsDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -68,7 +102,7 @@ export default function NewsDetailScreen() {
         <Image
           source={{ uri: imageUrl }}
           style={styles.image}
-          resizeMode="cover"
+          resizeMode="contain"
         />
       )}
 
@@ -106,8 +140,8 @@ const styles = StyleSheet.create({
   },
   image: {
     width: '100%',
-    height: 250,
-    backgroundColor: '#E0E0E0',
+    aspectRatio: 1,
+    maxHeight: 420,
   },
   textContainer: {
     padding: 20,
@@ -135,4 +169,3 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
 });
-

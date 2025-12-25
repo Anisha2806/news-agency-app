@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -7,79 +14,57 @@ import { useAuth } from '@/contexts/AuthContext';
 
 export default function ReporterLoginScreen() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { loginReporter } = useAuth();
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [errors, setErrors] = useState<{ username?: string; password?: string }>({});
 
+  const [errors, setErrors] = useState<{ username?: string; password?: string }>({});
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  /* ---------------------- Validation ---------------------- */
   const validateForm = () => {
     const newErrors: { username?: string; password?: string } = {};
 
-    if (!username.trim()) {
-      newErrors.username = 'Username is required';
-    }
-
-    if (!password.trim()) {
-      newErrors.password = 'Password is required';
-    }
+    if (!username.trim()) newErrors.username = 'Username is required';
+    if (!password.trim()) newErrors.password = 'Password is required';
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
+  /* ---------------------- Login Handler ---------------------- */
   const handleLogin = async () => {
-    console.log('Login button pressed');
-    
-    if (!validateForm()) {
-      console.log('Validation failed');
-      return;
-    }
+    if (!validateForm()) return;
 
-    console.log('Starting login process...');
     setLoading(true);
-    
+    setErrorMessage(null);
+
     try {
-      console.log('Calling login function with credentials');
-      await login({ username: username.trim(), password });
-      console.log('Login successful, showing alert');
-      Alert.alert('Success', 'Login successful!', [
-        { text: 'OK', onPress: () => router.replace('/post-news') }
-      ]);
-    } catch (error: any) {
-      console.error('Login error details:', {
-        message: error.message,
-        response: error.response?.data,
-        status: error.response?.status,
-        statusText: error.response?.statusText,
-        url: error.config?.url,
-        method: error.config?.method,
-        code: error.code,
-        stack: error.stack,
+      await loginReporter({
+        username: username.trim(),
+        password,
       });
-      
-      let errorMessage = 'Invalid username or password';
+
+      // ✅ Navigate immediately on success
+      router.replace('/post-news');
+
+    } catch (error: any) {
+      // ✅ FastAPI sends errors as { detail: "..." }
+      let message = 'Invalid username or password';
+
       if (error.response?.data?.detail) {
-        errorMessage = error.response.data.detail;
-      } else if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.message) {
-        errorMessage = error.message;
+        message = error.response.data.detail;
       }
-      
-      // Add network error handling
-      if (error.code === 'ECONNREFUSED' || error.message?.includes('Network') || error.message?.includes('fetch') || error.message?.includes('Failed to fetch')) {
-        const { API_CONFIG } = require('@/config/api');
-        errorMessage = `Cannot connect to server (${API_CONFIG.BASE_URL}). Please check:\n\n1. Backend is running on port 8000\n2. If using physical device, update BASE_URL in config/api.ts to your computer's IP address\n3. Ensure device and computer are on the same network`;
-      }
-      
-      Alert.alert('Login Failed', errorMessage);
+
+      setErrorMessage(message);
     } finally {
       setLoading(false);
-      console.log('Login process completed');
     }
   };
 
+  /* ---------------------- UI ---------------------- */
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -124,6 +109,11 @@ export default function ReporterLoginScreen() {
             autoCorrect={false}
           />
 
+          {/* ✅ Backend error shown in UI */}
+          {errorMessage && (
+            <Text style={styles.errorText}>{errorMessage}</Text>
+          )}
+
           <Button
             title="Login"
             onPress={handleLogin}
@@ -134,7 +124,7 @@ export default function ReporterLoginScreen() {
 
           <View style={styles.infoBox}>
             <Text style={styles.infoText}>
-              ℹ️ To register a new reporter, login first, then use the "Register Reporter" button on the Post News screen.
+              ℹ️ Reporters can publish and manage news articles.
             </Text>
           </View>
 
@@ -151,6 +141,7 @@ export default function ReporterLoginScreen() {
   );
 }
 
+/* ---------------------- Styles ---------------------- */
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -181,10 +172,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 24,
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 5,
@@ -206,5 +194,11 @@ const styles = StyleSheet.create({
     color: '#1565C0',
     lineHeight: 18,
   },
+  errorText: {
+    color: '#D32F2F',
+    fontSize: 14,
+    marginTop: 8,
+    marginBottom: 12,
+    textAlign: 'center',
+  },
 });
-

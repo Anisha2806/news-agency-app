@@ -1,12 +1,17 @@
-from fastapi import FastAPI, HTTPException, Query, Depends
+from fastapi import (
+    FastAPI, HTTPException, Depends,
+    UploadFile, File, Form
+)
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security import OAuth2PasswordRequestForm, HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from jose import jwt, JWTError
 from datetime import datetime, timedelta
 import pymysql
 import bcrypt
-
+import os
+import uuid
 
 # =============================
 # CONFIG
@@ -15,12 +20,14 @@ SECRET_KEY = "super-secret-key-change-this"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
+UPLOAD_DIR = "uploads/news_images"
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
 # =============================
 # APP
 # =============================
 app = FastAPI()
 
-from fastapi.staticfiles import StaticFiles
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 app.add_middleware(
@@ -31,7 +38,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login/reporter")
+bearer_scheme = HTTPBearer()
 
 # =============================
 # DATABASE
@@ -46,26 +53,36 @@ def get_db():
     )
 
 # =============================
-# UTILS
+# JWT UTILS
 # =============================
 def create_access_token(data: dict):
     payload = data.copy()
     payload["exp"] = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
-def get_current_user(token: str = Depends(oauth2_scheme)):
+def decode_token(credentials: HTTPAuthorizationCredentials):
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        username = payload.get("username")
-        role = payload.get("role")
-
-        if not username or not role:
-            raise HTTPException(status_code=401, detail="Invalid token")
-
-        return {"username": username, "role": role}
-
+        return jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
     except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(401, "Invalid or expired token")
+
+def get_admin(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    payload = decode_token(credentials)
+    if payload.get("role") != "admin":
+        raise HTTPException(403, "Admin only")
+    return payload
+
+def get_reporter(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    payload = decode_token(credentials)
+    if payload.get("role") != "reporter":
+        raise HTTPException(403, "Reporter only")
+    return payload
+
+def get_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    payload = decode_token(credentials)
+    if payload.get("role") != "user":
+        raise HTTPException(403, "User only")
+    return payload
 
 # =============================
 # MODELS
@@ -76,11 +93,6 @@ class RegisterUser(BaseModel):
     password: str
     role: str
 
-class NewsCreate(BaseModel):
-    heading: str
-    content: str
-    image: str | None = None
-
 # =============================
 # ROUTES
 # =============================
@@ -88,215 +100,56 @@ class NewsCreate(BaseModel):
 def home():
     return {"message": "Backend running"}
 
-@app.get("/health")
-def health_check():
-    """Check database connectivity"""
-    try:
-        db = get_db()
-        cursor = db.cursor()
-        cursor.execute("SELECT 1")
-        cursor.fetchone()
-        db.close()
-        return {"status": "healthy", "database": "connected"}
-    except Exception as e:
-        return {"status": "unhealthy", "database": "disconnected", "error": str(e)}
-
-# -------- Register (User Only) --------
+# -------- USER REGISTRATION --------
 @app.post("/register")
-def register(user: RegisterUser):
-    # Only allow 'user' role registration through public endpoint
-    # Reporter registration should be done through admin/authenticated endpoint only
+def register_user(user: RegisterUser):
     if user.role != "user":
-        raise HTTPException(403, "Reporter registration is not available through public registration. Please contact an administrator.")
+        raise HTTPException(403, "Only users can register publicly")
 
-    print(f"Registration request received: username={user.username}, email={user.email}, role={user.role}")
-    
-    db = None
-    cursor = None
-    try:
-        db = get_db()
-        print("Database connection established")
-        cursor = db.cursor()
+    db = get_db()
+    cursor = db.cursor()
 
-        # Check if username or email already exists
-        cursor.execute(
-            "SELECT id FROM users WHERE username=%s OR email=%s",
-            (user.username, user.email)
-        )
-        existing = cursor.fetchone()
-        if existing:
-            print(f"User already exists: {existing}")
-            raise HTTPException(400, "Username or email already exists")
+    cursor.execute(
+        "SELECT id FROM users WHERE username=%s OR email=%s",
+        (user.username, user.email)
+    )
+    if cursor.fetchone():
+        raise HTTPException(400, "User already exists")
 
-        # Hash password
-        print("Hashing password...")
-        hashed = bcrypt.hashpw(user.password.encode(), bcrypt.gensalt()).decode()
-        print("Password hashed successfully")
+    hashed = bcrypt.hashpw(user.password.encode(), bcrypt.gensalt()).decode()
 
-        # Insert user
-        print(f"Inserting user into database: username={user.username}, email={user.email}")
-        cursor.execute(
-            "INSERT INTO users (username, email, password_hash, role) VALUES (%s,%s,%s,%s)",
-            (user.username, user.email, hashed, "user")
-        )
-        print("User inserted, committing transaction...")
-        db.commit()
-        print("Transaction committed successfully")
-        
-        # Verify insertion
-        cursor.execute("SELECT id, username, email, role FROM users WHERE username=%s", (user.username,))
-        inserted_user = cursor.fetchone()
-        print(f"Verification - User inserted: {inserted_user}")
-        
-        return {"message": "Registered successfully", "user_id": inserted_user["id"] if inserted_user else None}
-    except HTTPException:
-        if db:
-            try:
-                db.rollback()
-                print("Transaction rolled back due to HTTPException")
-            except Exception as rollback_error:
-                # Connection might already be closed, ignore rollback errors
-                print(f"Note: Could not rollback (connection may be closed): {str(rollback_error)}")
-        raise
-    except Exception as e:
-        if db:
-            try:
-                db.rollback()
-                print(f"Transaction rolled back due to error: {str(e)}")
-            except Exception as rollback_error:
-                # Connection might already be closed, ignore rollback errors
-                print(f"Note: Could not rollback (connection may be closed): {str(rollback_error)}")
-        print(f"Registration error: {str(e)}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(500, f"Registration failed: {str(e)}")
-    finally:
-        if db:
-            try:
-                db.close()
-                print("Database connection closed")
-            except Exception as close_error:
-                # Connection might already be closed, ignore close errors
-                print(f"Note: Could not close connection (may already be closed): {str(close_error)}")
+    cursor.execute(
+        "INSERT INTO users (username,email,password_hash,role) VALUES (%s,%s,%s,'user')",
+        (user.username, user.email, hashed)
+    )
 
-# -------- Register Reporter (Admin/Reporter Only - Requires JWT) --------
-@app.post("/admin/register-reporter")
-def register_reporter(user: RegisterUser, current_user: dict = Depends(get_current_user)):
-    # Only authenticated reporters can register new reporters
-    if current_user["role"] != "reporter":
-        raise HTTPException(403, "Only reporters can register new reporters")
-    
-    # Only allow 'reporter' role through this endpoint
-    if user.role != "reporter":
-        raise HTTPException(400, "This endpoint is only for reporter registration")
+    db.commit()
+    db.close()
+    return {"message": "User registered successfully"}
 
-    print(f"Reporter registration request received by {current_user['username']}: username={user.username}, email={user.email}")
-    
-    db = None
-    cursor = None
-    try:
-        db = get_db()
-        print("Database connection established for reporter registration")
-        cursor = db.cursor()
+# -------- USER LOGIN --------
+@app.post("/login/user")
+def login_user(form: OAuth2PasswordRequestForm = Depends()):
+    db = get_db()
+    cursor = db.cursor()
 
-        # Check if username or email already exists
-        cursor.execute(
-            "SELECT id FROM users WHERE username=%s OR email=%s",
-            (user.username, user.email)
-        )
-        existing = cursor.fetchone()
-        if existing:
-            print(f"Reporter already exists: {existing}")
-            db.close()
-            raise HTTPException(400, "Username or email already exists")
+    cursor.execute(
+        "SELECT * FROM users WHERE username=%s AND role='user'",
+        (form.username,)
+    )
+    user = cursor.fetchone()
+    db.close()
 
-        # Hash password
-        print("Hashing password for reporter...")
-        hashed = bcrypt.hashpw(user.password.encode(), bcrypt.gensalt()).decode()
-        print("Password hashed successfully")
+    if not user or not bcrypt.checkpw(
+        form.password.encode(),
+        user["password_hash"].encode()
+    ):
+        raise HTTPException(401, "Invalid user credentials")
 
-        # Insert reporter
-        print(f"Inserting reporter into database: username={user.username}, email={user.email}")
-        cursor.execute(
-            "INSERT INTO users (username, email, password_hash, role) VALUES (%s,%s,%s,%s)",
-            (user.username, user.email, hashed, "reporter")
-        )
-        print("Reporter inserted, committing transaction...")
-        db.commit()
-        print("Transaction committed successfully")
-        
-        # Verify insertion
-        cursor.execute("SELECT id, username, email, role FROM users WHERE username=%s", (user.username,))
-        inserted_reporter = cursor.fetchone()
-        print(f"Verification - Reporter inserted: {inserted_reporter}")
-        
-        return {"message": "Reporter registered successfully", "user_id": inserted_reporter["id"] if inserted_reporter else None}
-    except HTTPException:
-        if db:
-            db.rollback()
-            print("Transaction rolled back due to HTTPException")
-        raise
-    except Exception as e:
-        if db:
-            db.rollback()
-            print(f"Transaction rolled back due to error: {str(e)}")
-        print(f"Reporter registration error: {str(e)}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(500, f"Reporter registration failed: {str(e)}")
-    finally:
-        if db:
-            db.close()
-            print("Database connection closed")
+    token = create_access_token({"username": user["username"], "role": "user"})
+    return {"access_token": token, "token_type": "bearer"}
 
-# -------- User Login (GET) --------
-@app.get("/login/user")
-def login_user(username: str = Query(...), password: str = Query(...)):
-    print(f"User login attempt: username={username}")
-    
-    db = None
-    cursor = None
-    try:
-        db = get_db()
-        print("Database connection established for user login")
-        cursor = db.cursor()
-
-        cursor.execute(
-            "SELECT * FROM users WHERE username=%s AND role='user'",
-            (username,)
-        )
-        user = cursor.fetchone()
-        print(f"User found: {user is not None}")
-        
-        if not user:
-            print(f"User not found or not a user role: username={username}")
-            raise HTTPException(401, "Invalid username or password")
-
-        print(f"Checking password for user: {user['username']}")
-        # Check password
-        password_match = bcrypt.checkpw(password.encode(), user["password_hash"].encode())
-        print(f"Password match: {password_match}")
-        
-        if password_match:
-            print(f"Login successful for user: {username}")
-            return {"success": True, "redirect_to": "/news"}
-        else:
-            print(f"Password mismatch for user: {username}")
-            raise HTTPException(401, "Invalid username or password")
-            
-    except HTTPException:
-        raise
-    except Exception as e:
-        print(f"Login error: {str(e)}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(500, f"Login failed: {str(e)}")
-    finally:
-        if db:
-            db.close()
-            print("Database connection closed")
-
-# -------- Reporter Login (JWT) --------
+# -------- REPORTER LOGIN --------
 @app.post("/login/reporter")
 def login_reporter(form: OAuth2PasswordRequestForm = Depends()):
     db = get_db()
@@ -313,37 +166,235 @@ def login_reporter(form: OAuth2PasswordRequestForm = Depends()):
         form.password.encode(),
         reporter["password_hash"].encode()
     ):
-        raise HTTPException(401, "Invalid credentials")
+        raise HTTPException(401, "Invalid reporter credentials")
 
-    token = create_access_token({
-        "username": reporter["username"],
-        "role": "reporter"
-    })
+    if reporter["status"] != "active":
+        raise HTTPException(403, "Account deactivated by admin")
 
+    token = create_access_token({"username": reporter["username"], "role": "reporter"})
     return {"access_token": token, "token_type": "bearer"}
 
-# -------- List News --------
+# -------- ADMIN LOGIN --------
+@app.post("/login/admin")
+def login_admin(form: OAuth2PasswordRequestForm = Depends()):
+    db = get_db()
+    cursor = db.cursor()
+
+    cursor.execute(
+        "SELECT * FROM users WHERE username=%s AND role='admin'",
+        (form.username,)
+    )
+    admin = cursor.fetchone()
+    db.close()
+
+    if not admin or not bcrypt.checkpw(
+        form.password.encode(),
+        admin["password_hash"].encode()
+    ):
+        raise HTTPException(401, "Invalid admin credentials")
+
+    token = create_access_token({"username": admin["username"], "role": "admin"})
+    return {"access_token": token, "token_type": "bearer"}
+
+# -------- ADMIN REGISTER REPORTER --------
+@app.post("/admin/register-reporter")
+def register_reporter(user: RegisterUser, admin=Depends(get_admin)):
+    if user.role != "reporter":
+        raise HTTPException(400, "Role must be reporter")
+
+    db = get_db()
+    cursor = db.cursor()
+
+    cursor.execute(
+        "SELECT id FROM users WHERE username=%s OR email=%s",
+        (user.username, user.email)
+    )
+    if cursor.fetchone():
+        raise HTTPException(400, "Reporter already exists")
+
+    hashed = bcrypt.hashpw(user.password.encode(), bcrypt.gensalt()).decode()
+
+    cursor.execute(
+        "INSERT INTO users (username,email,password_hash,role) VALUES (%s,%s,%s,'reporter')",
+        (user.username, user.email, hashed)
+    )
+
+    db.commit()
+    db.close()
+    return {"message": "Reporter registered successfully"}
+
+# -------- REPORTER SUBMIT NEWS --------
+@app.post("/reporter/news")
+def submit_news(
+    heading: str = Form(...),
+    content: str = Form(...),
+    image: UploadFile = File(None),
+    reporter=Depends(get_reporter)
+):
+    image_path = None
+    if image:
+        filename = f"{uuid.uuid4()}.{image.filename.split('.')[-1]}"
+        image_path = f"{UPLOAD_DIR}/{filename}"
+        with open(image_path, "wb") as f:
+            f.write(image.file.read())
+
+    db = get_db()
+    cursor = db.cursor()
+
+    cursor.execute(
+        """
+        INSERT INTO reporter_news
+        (heading, content, image, status, created_by)
+        VALUES (%s,%s,%s,'pending',%s)
+        """,
+        (heading, content, image_path, reporter["username"])
+    )
+
+    db.commit()
+    db.close()
+    return {"message": "News submitted for admin approval"}
+
+# -------- ADMIN MANAGE REPORTERS --------
+@app.get("/admin/reporters")
+def get_reporters(admin=Depends(get_admin)):
+    db = get_db()
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT id, username, email, status, created_at FROM users WHERE role='reporter'"
+    )
+    reporters = cursor.fetchall()
+    db.close()
+    return reporters
+
+@app.post("/admin/reporters/{reporter_id}/toggle")
+def toggle_reporter_status(reporter_id: int, admin=Depends(get_admin)):
+    db = get_db()
+    cursor = db.cursor()
+    
+    cursor.execute("SELECT status FROM users WHERE id=%s AND role='reporter'", (reporter_id,))
+    reporter = cursor.fetchone()
+    
+    if not reporter:
+        db.close()
+        raise HTTPException(404, "Reporter not found")
+        
+    new_status = "inactive" if reporter["status"] == "active" else "active"
+    
+    cursor.execute(
+        "UPDATE users SET status=%s WHERE id=%s",
+        (new_status, reporter_id)
+    )
+    db.commit()
+    db.close()
+    return {"message": f"Reporter status updated to {new_status}", "new_status": new_status}
+
+# -------- ADMIN VIEW NEWS (Pending/Approved/Rejected) --------
+@app.get("/admin/news")
+def get_admin_news(status: str = "pending", admin=Depends(get_admin)):
+    if status not in ["pending", "approved", "rejected"]:
+        raise HTTPException(400, "Invalid status")
+
+    db = get_db()
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT id, heading, content, created_by, created_at, approved_at, status, image FROM reporter_news WHERE status=%s ORDER BY created_at DESC",
+        (status,)
+    )
+    news = cursor.fetchall()
+    db.close()
+    return news
+
+# -------- ADMIN VIEW NEWS DETAIL BY ID --------
+@app.get("/admin/news/{news_id}")
+def get_admin_news_detail(news_id: int, admin=Depends(get_admin)):
+    db = get_db()
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT id, heading, content, image, status, created_by, created_at, approved_at FROM reporter_news WHERE id=%s",
+        (news_id,)
+    )
+    item = cursor.fetchone()
+    db.close()
+    if not item:
+        raise HTTPException(404, "News not found")
+    return item
+
+# -------- ADMIN VIEW PENDING (Deprecated but kept for backward compatibility if needed) --------
+@app.get("/admin/news/pending")
+def view_pending_news(admin=Depends(get_admin)):
+    return get_admin_news(status="pending", admin=admin)
+
+# -------- ADMIN APPROVE / REJECT --------
+@app.post("/admin/news/{news_id}/{action}")
+def admin_action(news_id: int, action: str, admin=Depends(get_admin)):
+    if action not in ["approve", "reject"]:
+        raise HTTPException(400, "Invalid action")
+
+    status = "approved" if action == "approve" else "rejected"
+
+    db = get_db()
+    cursor = db.cursor()
+
+    cursor.execute(
+        """
+        UPDATE reporter_news
+        SET status=%s, approved_by=%s, approved_at=NOW()
+        WHERE id=%s
+        """,
+        (status, admin["username"], news_id)
+    )
+
+    db.commit()
+    db.close()
+    return {"message": f"News {status}"}
+
+# -------- ADMIN DELETE APPROVED NEWS --------
+@app.delete("/admin/news/{news_id}")
+def delete_approved_news(news_id: int, admin=Depends(get_admin)):
+    db = get_db()
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT id, image, status FROM reporter_news WHERE id=%s",
+        (news_id,)
+    )
+    item = cursor.fetchone()
+    if not item:
+        db.close()
+        raise HTTPException(404, "News not found")
+    if item["status"] != "approved":
+        db.close()
+        raise HTTPException(400, "Only approved news can be deleted")
+    # Delete row
+    cursor.execute("DELETE FROM reporter_news WHERE id=%s", (news_id,))
+    db.commit()
+    db.close()
+    # Delete file if exists (best-effort)
+    try:
+        if item["image"]:
+            path = item["image"]
+            if os.path.exists(path):
+                os.remove(path)
+    except Exception:
+        pass
+    return {"message": "Approved news deleted"}
+# -------- USERS VIEW APPROVED NEWS --------
 @app.get("/news")
 def list_news():
     db = get_db()
     cursor = db.cursor()
-
     cursor.execute(
-        "SELECT id, heading FROM reporter_news ORDER BY created_at DESC"
+        "SELECT id, heading, content, image, created_at, created_by FROM reporter_news WHERE status='approved' ORDER BY approved_at DESC"
     )
     news = cursor.fetchall()
     db.close()
-
     return news
 
-# -------- Read News --------
 @app.get("/news/{news_id}")
 def read_news(news_id: int):
     db = get_db()
     cursor = db.cursor()
-
     cursor.execute(
-        "SELECT heading, content, image FROM reporter_news WHERE id=%s",
+        "SELECT heading, content, image FROM reporter_news WHERE id=%s AND status='approved'",
         (news_id,)
     )
     news = cursor.fetchone()
@@ -353,52 +404,3 @@ def read_news(news_id: int):
         raise HTTPException(404, "News not found")
 
     return news
-
-# -------- Reporter Post News --------
-from fastapi import UploadFile, File, Form
-import os
-import uuid
-
-UPLOAD_DIR = "uploads/news_images"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-@app.post("/reporter/news")
-def post_news(
-    heading: str = Form(...),
-    content: str = Form(...),
-    image: UploadFile = File(None),
-    current_user: dict = Depends(get_current_user)
-):
-    if current_user["role"] != "reporter":
-        raise HTTPException(status_code=403, detail="Only reporters can post news")
-
-    image_path = None
-
-    if image:
-        ext = image.filename.split(".")[-1]
-        filename = f"{uuid.uuid4()}.{ext}"
-        image_path = f"{UPLOAD_DIR}/{filename}"
-
-        with open(image_path, "wb") as f:
-            f.write(image.file.read())
-
-    db = get_db()
-    cursor = db.cursor()
-
-    cursor.execute(
-        """
-        INSERT INTO reporter_news (heading, content, image)
-        VALUES (%s, %s, %s)
-        """,
-        (heading, content, image_path)
-    )
-
-    db.commit()
-    db.close()
-
-    return {
-        "success": True,
-        "message": "News published successfully",
-        "image_path": image_path
-    }
-

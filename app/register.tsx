@@ -201,7 +201,7 @@ export default function RegisterScreen() {
         />
         <Button
           title='Back'
-          onPress={() => router.back()}
+           onPress={() => router.replace('/login-selection')}
           variant='outline'
           disabled={loading}
         />

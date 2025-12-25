@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, TextInput, Text, StyleSheet, TextInputProps, ViewStyle } from 'react-native';
+import { Colors, BorderRadius, Spacing, Shadows } from '@/constants/theme';
 
 interface InputProps extends TextInputProps {
   label?: string;
@@ -20,10 +21,11 @@ export const Input = ({
       <TextInput
         style={[
           styles.input,
-          error && styles.inputError,
+          error ? styles.inputError : null,
           style,
         ]}
-        placeholderTextColor="#999"
+        placeholderTextColor={Colors.light.textSecondary}
+        selectionColor={Colors.light.primary}
         {...textInputProps}
       />
       {error && <Text style={styles.errorText}>{error}</Text>}
@@ -33,31 +35,33 @@ export const Input = ({
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: 16,
+    marginBottom: Spacing.md,
   },
   label: {
     fontSize: 14,
     fontWeight: '600',
-    marginBottom: 8,
-    color: '#333',
+    marginBottom: Spacing.xs,
+    color: Colors.light.text,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#DDD',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    borderColor: Colors.light.border,
+    borderRadius: BorderRadius.md,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.md,
     fontSize: 16,
-    backgroundColor: '#FFF',
-    minHeight: 50,
+    color: Colors.light.text,
+    backgroundColor: Colors.light.surface,
+    minHeight: 52,
+    ...Shadows.small,
   },
   inputError: {
-    borderColor: '#FF3B30',
+    borderColor: Colors.light.error,
   },
   errorText: {
-    color: '#FF3B30',
+    color: Colors.light.error,
     fontSize: 12,
-    marginTop: 4,
+    marginTop: Spacing.xs,
+    marginLeft: Spacing.xs,
   },
 });
-

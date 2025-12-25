@@ -1,6 +1,9 @@
-import apiClient, { tokenService } from './api';
 import { API_CONFIG } from '@/config/api';
+import apiClient, { tokenService } from '@/services/api';
 
+/* =========================
+   Types
+========================= */
 export interface LoginCredentials {
   username: string;
   password: string;
@@ -9,6 +12,7 @@ export interface LoginCredentials {
 export interface LoginResponse {
   access_token: string;
   token_type: string;
+  role?: 'admin' | 'reporter' | 'user';
 }
 
 export interface RegisterPayload {
@@ -27,18 +31,18 @@ export interface UserLoginResponse {
   redirect_to?: string;
 }
 
+/* =========================
+   Auth Service
+========================= */
 export const authService = {
-  /**
-   * Login reporter and store JWT token
-   */
-  async login(credentials: LoginCredentials): Promise<LoginResponse> {
-    // FastAPI OAuth2 expects form data
+  /* ---------- Admin Login (JWT) ---------- */
+  async adminLogin(credentials: LoginCredentials): Promise<LoginResponse> {
     const formData = new URLSearchParams();
     formData.append('username', credentials.username);
     formData.append('password', credentials.password);
 
     const response = await apiClient.post<LoginResponse>(
-      API_CONFIG.ENDPOINTS.REPORTER_LOGIN,
+      API_CONFIG.ENDPOINTS.LOGIN_ADMIN,
       formData.toString(),
       {
         headers: {
@@ -47,23 +51,63 @@ export const authService = {
       }
     );
 
-    // Store token securely
     await tokenService.saveToken(response.data.access_token);
-
     return response.data;
   },
 
-  /**
-   * Register a new user (public endpoint)
-   */
+  /* ---------- Reporter Login (JWT) ---------- */
+  async loginReporter(credentials: LoginCredentials): Promise<LoginResponse> {
+    const formData = new URLSearchParams();
+    formData.append('username', credentials.username);
+    formData.append('password', credentials.password);
+
+    const response = await apiClient.post<LoginResponse>(
+      API_CONFIG.ENDPOINTS.LOGIN_REPORTER,
+      formData,
+      {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+      }
+    );
+
+    await tokenService.saveToken(response.data.access_token);
+    return response.data;
+  },
+
+  /* ---------- User Login (NO JWT) ---------- */
+  async loginUser(credentials: LoginCredentials): Promise<LoginResponse> {
+  const formData = new URLSearchParams();
+  formData.append('username', credentials.username);
+  formData.append('password', credentials.password);
+
+  const response = await apiClient.post<LoginResponse>(
+    API_CONFIG.ENDPOINTS.LOGIN_USER,
+    formData.toString(),
+    {
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+    }
+  );
+
+  // OPTIONAL: save token if you want user-auth later
+  await tokenService.saveToken(response.data.access_token);
+
+  return response.data;
+}
+,
+
+  /* ---------- Register normal user ---------- */
   async register(data: RegisterPayload): Promise<RegisterResponse> {
-    const response = await apiClient.post<RegisterResponse>(API_CONFIG.ENDPOINTS.REGISTER, data);
+    const response = await apiClient.post<RegisterResponse>(
+      API_CONFIG.ENDPOINTS.REGISTER,
+      data
+    );
     return response.data;
   },
 
-  /**
-   * Register a new reporter (requires JWT authentication - reporter only)
-   */
+  /* ---------- Register reporter (Admin JWT protected) ---------- */
   async registerReporter(data: RegisterPayload): Promise<RegisterResponse> {
     const response = await apiClient.post<RegisterResponse>(
       API_CONFIG.ENDPOINTS.REGISTER_REPORTER,
@@ -72,28 +116,13 @@ export const authService = {
     return response.data;
   },
 
-  /**
-   * Login regular user (no JWT expected from backend; returns success flag)
-   */
-  async loginUser(credentials: LoginCredentials): Promise<UserLoginResponse> {
-    const response = await apiClient.get<UserLoginResponse>(
-      API_CONFIG.ENDPOINTS.USER_LOGIN(credentials.username, credentials.password)
-    );
-    return response.data;
-  },
-
-  /**
-   * Logout reporter and clear token
-   */
+  /* ---------- Logout ---------- */
   async logout(): Promise<void> {
     await tokenService.removeToken();
   },
 
-  /**
-   * Check if user is authenticated
-   */
+  /* ---------- Auth check ---------- */
   async isAuthenticated(): Promise<boolean> {
-    return await tokenService.hasToken();
+    return tokenService.hasToken();
   },
 };
-

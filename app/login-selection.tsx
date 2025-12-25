@@ -1,61 +1,77 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { useRouter } from 'expo-router';
 import { Button } from '@/components/ui/Button';
+import { BorderRadius, Colors, Shadows, Spacing } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React from 'react';
+import { ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 
 export default function LoginSelectionScreen() {
   const router = useRouter();
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <StatusBar barStyle="dark-content" backgroundColor={Colors.light.background} />
       <View style={styles.header}>
-        <Ionicons name='newspaper' size={80} color='#007AFF' />
-        <Text style={styles.title}>Welcome</Text>
-        <Text style={styles.subtitle}>Choose how you want to continue</Text>
+        <View style={styles.iconContainer}>
+          <Ionicons name='newspaper' size={64} color={Colors.light.primary} />
+        </View>
+        <Text style={styles.title}>News Agency</Text>
+        <Text style={styles.subtitle}>Your trusted source for daily news</Text>
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>New here?</Text>
+        <View style={styles.cardHeader}>
+          <Ionicons name="person-add-outline" size={24} color={Colors.light.primary} />
+          <Text style={styles.sectionTitle}>New here?</Text>
+        </View>
         <Button
-          title='Register'
+          title='Register Account'
           onPress={() => router.push('/register')}
           style={styles.button}
         />
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Readers</Text>
+        <View style={styles.cardHeader}>
+          <Ionicons name="people-outline" size={24} color={Colors.light.primary} />
+          <Text style={styles.sectionTitle}>Readers</Text>
+        </View>
         <Button
           title='User Login'
           onPress={() => router.push('/user-login')}
           style={styles.button}
         />
-        <Button
-          title='Browse News'
-          onPress={() => router.push('/news-list')}
-          variant='outline'
-          style={styles.button}
-        />
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Reporters</Text>
+        <View style={styles.cardHeader}>
+          <Ionicons name="mic-outline" size={24} color={Colors.light.primary} />
+          <Text style={styles.sectionTitle}>Reporters</Text>
+        </View>
         <Button
           title='Reporter Login'
           onPress={() => router.push('/reporter-login')}
           style={styles.button}
         />
         <Text style={styles.note}>
-          After logging in, you can register new reporters from the Post News screen.
+          Authorized reporters can publish news after logging in.
         </Text>
+      </View>
+
+      {/* Admin */}
+      <View style={[styles.card, styles.adminCard]}>
+        <View style={styles.cardHeader}>
+          <Ionicons name="shield-checkmark-outline" size={24} color={Colors.light.textSecondary} />
+          <Text style={[styles.sectionTitle, { color: Colors.light.textSecondary }]}>Administration</Text>
+        </View>
         <Button
-          title='Publish News'
-          onPress={() => router.push('/post-news')}
+          title='Admin Portal'
           variant='outline'
+          onPress={() => router.push('/admin/login')}
           style={styles.button}
         />
       </View>
+
     </ScrollView>
   );
 }
@@ -63,55 +79,72 @@ export default function LoginSelectionScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: Colors.light.background,
   },
   content: {
     flexGrow: 1,
-    padding: 20,
-    gap: 16,
+    padding: Spacing.lg,
+    gap: Spacing.lg,
   },
   header: {
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: Spacing.md,
+    marginTop: Spacing.xl,
+  },
+  iconContainer: {
+    width: 100,
+    height: 100,
+    borderRadius: BorderRadius.round,
+    backgroundColor: Colors.light.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.md,
+    ...Shadows.medium,
   },
   title: {
     fontSize: 32,
-    fontWeight: 'bold',
-    color: '#333',
-    marginTop: 12,
+    fontWeight: '800',
+    color: Colors.light.text,
+    letterSpacing: -0.5,
   },
   subtitle: {
     fontSize: 16,
-    color: '#666',
-    marginTop: 6,
+    color: Colors.light.textSecondary,
+    marginTop: Spacing.xs,
     textAlign: 'center',
   },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 3,
-    gap: 12,
+    backgroundColor: Colors.light.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.lg,
+    ...Shadows.small,
+    gap: Spacing.md,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.xs,
+  },
+  adminCard: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   sectionTitle: {
     fontSize: 18,
-    fontWeight: '600',
-    color: '#333',
+    fontWeight: '700',
+    color: Colors.light.text,
   },
   button: {
-    marginTop: 4,
+    width: '100%',
   },
   note: {
-    fontSize: 12,
-    color: '#666',
+    fontSize: 13,
+    color: Colors.light.textSecondary,
     fontStyle: 'italic',
-    marginTop: 4,
-    marginBottom: 8,
+    textAlign: 'center',
   },
 });
-
-

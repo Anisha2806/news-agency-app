@@ -1,10 +1,14 @@
 import apiClient from './api';
 import { API_CONFIG } from '@/config/api';
+import { Platform } from 'react-native';
 
 export interface NewsHeadline {
   id: number;
   heading: string;
+  image?: string | null;
+  content?: string;
   created_at?: string | null;
+  created_by?: string;
 }
 
 export interface NewsDetail {
@@ -32,37 +36,48 @@ export interface PostNewsResponse {
 }
 
 export const newsService = {
-  /**
-   * Fetch all news headlines (public endpoint)
-   */
+  /* ---------------- PUBLIC ---------------- */
+
   async getNewsList(): Promise<NewsHeadline[]> {
-    const response = await apiClient.get<NewsHeadline[]>(API_CONFIG.ENDPOINTS.NEWS_LIST);
+    const response = await apiClient.get<NewsHeadline[]>(
+      API_CONFIG.ENDPOINTS.NEWS_LIST
+    );
     return response.data;
   },
 
-  /**
-   * Fetch full news details by ID (public endpoint)
-   */
   async getNewsDetail(id: number): Promise<NewsDetail> {
-    const response = await apiClient.get<NewsDetail>(API_CONFIG.ENDPOINTS.NEWS_DETAIL(id));
+    const response = await apiClient.get<NewsDetail>(
+      API_CONFIG.ENDPOINTS.NEWS_DETAIL(id)
+    );
     return response.data;
   },
 
-  /**
-   * Post new news (requires JWT - reporter only)
-   */
+  /* ---------------- REPORTER ---------------- */
+
   async postNews(data: PostNewsData): Promise<PostNewsResponse> {
     const formData = new FormData();
+
     formData.append('heading', data.heading);
     formData.append('content', data.content);
 
     if (data.image) {
-      // @ts-ignore - FormData accepts this format in React Native
-      formData.append('image', {
-        uri: data.image.uri,
-        name: data.image.name,
-        type: data.image.type,
-      });
+      if (Platform.OS === 'web') {
+        // ✅ WEB FIX — convert blob URL → real file
+        const response = await fetch(data.image.uri);
+        const blob = await response.blob();
+
+        formData.append('image', blob, data.image.name);
+      } else {
+        // ✅ MOBILE (Android / iOS)
+        formData.append(
+          'image',
+          {
+            uri: data.image.uri,
+            name: data.image.name,
+            type: data.image.type,
+          } as any
+        );
+      }
     }
 
     const response = await apiClient.post<PostNewsResponse>(
@@ -78,15 +93,13 @@ export const newsService = {
     return response.data;
   },
 
-  /**
-   * Get full URL for image
-   */
-  getImageUrl(imagePath: string | null): string | null {
-    if (!imagePath) return null;
-    // If it's already a full URL, return it
-    if (imagePath.startsWith('http')) return imagePath;
-    // Otherwise, construct full URL
-    return `${API_CONFIG.BASE_URL}/${imagePath}`.replace(/([^:]\/)\/+/g, '$1');
-  },
-};
+  /* ---------------- UTIL ---------------- */
 
+  // newsService.ts
+getImageUrl(imagePath: string | null): string | null {
+  if (!imagePath) return null;
+  if (imagePath.startsWith('http')) return imagePath;
+  return `${API_CONFIG.BASE_URL}/${imagePath}`;
+}
+
+};

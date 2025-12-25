@@ -1,115 +1,104 @@
-import axios, { AxiosInstance, AxiosError } from 'axios';
 import { API_CONFIG } from '@/config/api';
+import axios, { AxiosError, AxiosInstance } from 'axios';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
-// Token storage keys
 const TOKEN_KEY = 'jwt_token';
 
-// Create axios instance
+/* -------------------- Axios instance -------------------- */
 const apiClient: AxiosInstance = axios.create({
   baseURL: API_CONFIG.BASE_URL,
   timeout: API_CONFIG.TIMEOUT,
-  headers: {
-    'Content-Type': 'application/json',
-  },
 });
 
-// Request interceptor to add JWT token
-apiClient.interceptors.request.use(
-  async (config) => {
-    // Skip token for public endpoints
-    const publicEndpoints = ['/register', '/login/user', '/news'];
-    const isPublicEndpoint = publicEndpoints.some(endpoint => config.url?.includes(endpoint));
-    
-    if (!isPublicEndpoint) {
-      try {
-        const token = await SecureStore.getItemAsync(TOKEN_KEY);
-        if (token) {
-          config.headers.Authorization = `Bearer ${token}`;
-        }
-      } catch (error) {
-        console.warn('Failed to retrieve token from SecureStore:', error);
-        // Continue without token for public endpoints or if SecureStore fails
-      }
+/* -------------------- Token helpers -------------------- */
+const getToken = async (): Promise<string | null> => {
+  try {
+    if (Platform.OS === 'web') {
+      return localStorage.getItem(TOKEN_KEY);
     }
-    
-    console.log(`API Request: ${config.method?.toUpperCase()} ${config.url}`, {
-      data: config.data,
-      params: config.params,
-      isPublic: isPublicEndpoint,
-    });
-    return config;
-  },
-  (error) => {
-    console.error('Request interceptor error:', error);
-    return Promise.reject(error);
+    return await SecureStore.getItemAsync(TOKEN_KEY);
+  } catch {
+    return null;
   }
-);
+};
 
-// Response interceptor for error handling
-apiClient.interceptors.response.use(
-  (response) => {
-    console.log(`API Success: ${response.config.method?.toUpperCase()} ${response.config.url}`, response.status);
-    return response;
-  },
-  async (error: AxiosError) => {
-    console.error(`API Error: ${error.config?.method?.toUpperCase()} ${error.config?.url}`, {
-      status: error.response?.status,
-      statusText: error.response?.statusText,
-      data: error.response?.data,
-      message: error.message,
-      code: error.code,
-    });
-    if (error.response?.status === 401) {
-      // Token expired or invalid - clear it
-      try {
-        await SecureStore.deleteItemAsync(TOKEN_KEY);
-      } catch (storeError) {
-        console.warn('Failed to delete token from SecureStore:', storeError);
-      }
-    }
-    return Promise.reject(error);
-  }
-);
-
-// Token management
-export const tokenService = {
-  async saveToken(token: string): Promise<void> {
-    try {
+const saveToken = async (token: string): Promise<void> => {
+  try {
+    if (Platform.OS === 'web') {
+      localStorage.setItem(TOKEN_KEY, token);
+    } else {
       await SecureStore.setItemAsync(TOKEN_KEY, token);
-    } catch (error) {
-      console.error('Failed to save token to SecureStore:', error);
-      throw error;
     }
-  },
+  } catch {}
+};
 
-  async getToken(): Promise<string | null> {
-    try {
-      return await SecureStore.getItemAsync(TOKEN_KEY);
-    } catch (error) {
-      console.warn('Failed to get token from SecureStore:', error);
-      return null;
-    }
-  },
-
-  async removeToken(): Promise<void> {
-    try {
+const removeToken = async (): Promise<void> => {
+  try {
+    if (Platform.OS === 'web') {
+      localStorage.removeItem(TOKEN_KEY);
+    } else {
       await SecureStore.deleteItemAsync(TOKEN_KEY);
-    } catch (error) {
-      console.warn('Failed to remove token from SecureStore:', error);
     }
-  },
+  } catch {}
+};
 
-  async hasToken(): Promise<boolean> {
-    try {
-      const token = await SecureStore.getItemAsync(TOKEN_KEY);
-      return token !== null;
-    } catch (error) {
-      console.warn('Failed to check token in SecureStore:', error);
-      return false;
+/* -------------------- Public route check -------------------- */
+const isPublicEndpoint = (url: string): boolean => {
+  const clean = url.split('?')[0];
+
+  return (
+    clean === API_CONFIG.ENDPOINTS.LOGIN_USER ||
+    clean === API_CONFIG.ENDPOINTS.LOGIN_REPORTER ||
+    clean === API_CONFIG.ENDPOINTS.LOGIN_ADMIN ||
+    clean === API_CONFIG.ENDPOINTS.REGISTER ||
+    clean === API_CONFIG.ENDPOINTS.NEWS_LIST ||        // '/news'
+    clean.startsWith('/news/')                         // '/news/{id}'
+  );
+};
+
+
+/* -------------------- Request interceptor -------------------- */
+apiClient.interceptors.request.use(async (config) => {
+  const url = config.url ?? '';
+
+  if (!isPublicEndpoint(url)) {
+    const token = await getToken();
+
+    if (token) {
+      // ✅ Correct Axios v1–safe way
+      config.headers = config.headers ?? {};
+      (config.headers as any).Authorization = `Bearer ${token}`;
     }
+  }
+
+  return config;
+});
+
+
+/* -------------------- Response interceptor -------------------- */
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const status = error.response?.status;
+    const url = error.config?.url ?? '';
+
+    if (status === 401 && !isPublicEndpoint(url)) {
+      await removeToken();
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+/* -------------------- Token service -------------------- */
+export const tokenService = {
+  saveToken,
+  getToken,
+  removeToken,
+  async hasToken(): Promise<boolean> {
+    return !!(await getToken());
   },
 };
 
 export default apiClient;
-
